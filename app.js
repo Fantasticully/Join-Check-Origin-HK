@@ -25,12 +25,33 @@
   // Cached WGS84 positions for every control station (lazily built, invalidated on re-ingest)
   let allStationsWgs = null;
 
+  function formatCsdiRl(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === "") return "";
+    const num = Number(rawVal);
+    if (!Number.isFinite(num) || num === 0) return "";
+    if (Math.abs(num * 1000 - Math.round(num * 1000)) > 1e-6) {
+      return num.toFixed(4);
+    }
+    return num.toFixed(3);
+  }
+
+  function formatRlInput(rawVal) {
+    if (rawVal === null || rawVal === undefined || String(rawVal).trim() === "") return "";
+    const num = parseFloat(rawVal);
+    if (!Number.isFinite(num)) return "";
+    if (Math.abs(num * 1000 - Math.round(num * 1000)) > 1e-6) {
+      return num.toFixed(4);
+    }
+    return num.toFixed(3);
+  }
+
   function ingestStationArray(records) {
     stationMap.clear();
     stationList = [];
     allStationsWgs = null;
     for (let i = 0; i < records.length; i++) {
       const r = records[i];
+      const rlStr = r.length > 7 && r[7] != null ? String(r[7]).trim() : "";
       const obj = {
         id: String(r[0]),
         idUpper: String(r[0]).toUpperCase(),
@@ -42,7 +63,9 @@
         name: r[4] || "",
         nameUpper: String(r[4] || "").toUpperCase(),
         monument: r[5] || "",
-        accuracy: r[6] || ""
+        accuracy: r[6] || "",
+        rlStr: rlStr,
+        rl: rlStr !== "" ? parseFloat(rlStr) : NaN
       };
       stationMap.set(obj.idUpper, obj);
       stationList.push(obj);
@@ -88,7 +111,7 @@
     };
   }
 
-  function makeGeodeticPoint(id, fallbackN, fallbackE, remark) {
+  function makeGeodeticPoint(id, fallbackN, fallbackE, remark, fallbackRl) {
     const found = stationMap.get(String(id).toUpperCase());
     return {
       uid: nextUid(),
@@ -96,6 +119,7 @@
       station: found ? found.id : id,
       northing: found ? found.nStr : fallbackN,
       easting: found ? found.eStr : fallbackE,
+      rl: found ? found.rlStr || "" : fallbackRl || "",
       remark: remark || ""
     };
   }
@@ -107,6 +131,7 @@
       station: "",
       northing: "",
       easting: "",
+      rl: "",
       remark: ""
     };
   }
@@ -210,8 +235,9 @@
       const label = stnName && loc && stnName !== loc ? stnName + " (" + loc + ")" : stnName || loc;
       const monu = p.MONU_TYPE ? String(p.MONU_TYPE).trim() : "";
       const acc = p.CLA_ACURCY ? String(p.CLA_ACURCY).trim() : "";
+      const rlStr = formatCsdiRl(p.HKPD_m);
 
-      parsed.push([stnNo, nStr, eStr, typeCode, label, monu, acc]);
+      parsed.push([stnNo, nStr, eStr, typeCode, label, monu, acc, rlStr]);
     }
     return parsed;
   }
@@ -278,16 +304,22 @@
 
       ingestStationArray(merged);
 
-      // Refresh any already-selected geodetic stations in the current form with latest live coordinates
+      // Refresh any already-selected geodetic stations in the current form with latest live coordinates & RL
       let coordsRefreshed = false;
       state.groups.forEach(function (g) {
         [g.from].concat(g.targets).forEach(function (pt) {
           if (pt.mode === "geodetic" && pt.station) {
             const liveStn = stationMap.get(pt.station.toUpperCase());
-            if (liveStn && (pt.northing !== liveStn.nStr || pt.easting !== liveStn.eStr)) {
-              pt.northing = liveStn.nStr;
-              pt.easting = liveStn.eStr;
-              coordsRefreshed = true;
+            if (liveStn) {
+              if (pt.northing !== liveStn.nStr || pt.easting !== liveStn.eStr) {
+                pt.northing = liveStn.nStr;
+                pt.easting = liveStn.eStr;
+                coordsRefreshed = true;
+              }
+              if ((!pt.rl || String(pt.rl).trim() === "") && liveStn.rlStr) {
+                pt.rl = liveStn.rlStr;
+                coordsRefreshed = true;
+              }
             }
           }
         });
@@ -769,7 +801,8 @@
           customStationCache.set(id.toUpperCase(), {
             id: id,
             nStr: n.toFixed(3),
-            eStr: e.toFixed(3)
+            eStr: e.toFixed(3),
+            rlStr: formatRlInput(pt.rl)
           });
         }
       });
@@ -922,6 +955,14 @@
       if (parsed && Array.isArray(parsed.groups) && parsed.groups.length > 0) {
         const savedTpl =
           parsed.template === "basic_v34" ? "basic_survey" : parsed.template || "survey_section";
+        parsed.groups.forEach(function (g) {
+          if (g && g.from && g.from.rl === undefined) g.from.rl = "";
+          if (g && Array.isArray(g.targets)) {
+            g.targets.forEach(function (t) {
+              if (t && t.rl === undefined) t.rl = "";
+            });
+          }
+        });
         return {
           template: savedTpl,
           meta1: makeBlankMeta1(),
@@ -1060,6 +1101,16 @@
       const hdrBtns = document.createElement("div");
       hdrBtns.className = "group-header-btns";
 
+      const checkOriginBtn = document.createElement("button");
+      checkOriginBtn.type = "button";
+      checkOriginBtn.className = "icon-btn check-origin-link-btn";
+      checkOriginBtn.title = "Open this standpoint group in the Check of Origin page";
+      checkOriginBtn.textContent = "Check Origin →";
+      checkOriginBtn.addEventListener("click", function () {
+        navigateToPage("check-origin", gIndex);
+      });
+      hdrBtns.appendChild(checkOriginBtn);
+
       if (state.groups.length > 1) {
         const delGrpBtn = document.createElement("button");
         delGrpBtn.type = "button";
@@ -1140,6 +1191,7 @@
           pt.station = match.id;
           pt.northing = match.nStr;
           pt.easting = match.eStr;
+          pt.rl = match.rlStr || "";
         }
         renderGroupsEditor();
         updateOutputs(true);
@@ -1175,6 +1227,7 @@
           station: pt.station,
           northing: pt.northing,
           easting: pt.easting,
+          rl: pt.rl || "",
           remark: ""
         };
         const backsight = {
@@ -1183,6 +1236,7 @@
           station: grp.from.station,
           northing: grp.from.northing,
           easting: grp.from.easting,
+          rl: grp.from.rl || "",
           remark: ""
         };
         state.groups.splice(gIndex + 1, 0, {
@@ -1259,6 +1313,19 @@
     eField.appendChild(eLabel);
     eField.appendChild(eInput);
 
+    const rlField = document.createElement("div");
+    rlField.className = "field stn-rl-col";
+    const rlLabel = document.createElement("label");
+    rlLabel.textContent = "Reduced Level (mPD)";
+    const rlInput = document.createElement("input");
+    rlInput.type = "text";
+    rlInput.inputMode = "decimal";
+    rlInput.className = "mono-input";
+    rlInput.value = pt.rl || "";
+    rlInput.placeholder = "Optional";
+    rlField.appendChild(rlLabel);
+    rlField.appendChild(rlInput);
+
     const remField = document.createElement("div");
     remField.className = "field stn-rem-col";
     const remLabel = document.createElement("label");
@@ -1272,6 +1339,7 @@
     fieldsGrid.appendChild(stnField);
     fieldsGrid.appendChild(nField);
     fieldsGrid.appendChild(eField);
+    fieldsGrid.appendChild(rlField);
     fieldsGrid.appendChild(remField);
     entry.appendChild(fieldsGrid);
 
@@ -1385,6 +1453,7 @@
             escapeHtml(s.nStr) +
             " · E " +
             escapeHtml(s.eStr) +
+            (s.rlStr ? " · RL " + escapeHtml(s.rlStr) : "") +
             "</span>" +
             "</div>";
         } else if (item.kind === "custom_reuse") {
@@ -1402,6 +1471,7 @@
             escapeHtml(c.nStr) +
             " · E " +
             escapeHtml(c.eStr) +
+            (c.rlStr ? " · RL " + escapeHtml(c.rlStr) : "") +
             "</span>" +
             "</div>";
         } else if (item.kind === "switch_custom") {
@@ -1444,9 +1514,11 @@
         pt.station = item.data.id;
         pt.northing = item.data.nStr;
         pt.easting = item.data.eStr;
+        pt.rl = item.data.rlStr || "";
         stnInput.value = pt.station;
         nInput.value = pt.northing;
         eInput.value = pt.easting;
+        rlInput.value = pt.rl;
         dropdown.classList.add("hidden");
         if (isAt) renderGroupsEditor();
         else refreshRowMeta();
@@ -1470,8 +1542,10 @@
           pt.station = exact.id;
           pt.northing = exact.nStr;
           pt.easting = exact.eStr;
+          pt.rl = exact.rlStr || "";
           nInput.value = pt.northing;
           eInput.value = pt.easting;
+          rlInput.value = pt.rl;
           matchedExact = true;
         }
       }
@@ -1528,6 +1602,11 @@
       mapController.fitToModel();
     });
 
+    rlInput.addEventListener("input", function () {
+      pt.rl = rlInput.value.trim();
+      updateOutputs(false);
+    });
+
     remInput.addEventListener("input", function () {
       pt.remark = remInput.value;
       updateOutputs(false);
@@ -1549,16 +1628,21 @@
     const computedGroups = state.groups.map(function (grp, gIdx) {
       const n1 = parseFloat(grp.from.northing);
       const e1 = parseFloat(grp.from.easting);
+      const rl1 = parseFloat(grp.from.rl);
       const fromValid = Number.isFinite(n1) && Number.isFinite(e1);
+      const fromRlValid = Number.isFinite(rl1);
       const fromWgs = fromValid ? HK80_PROJ.hk80ToWgs84(n1, e1) : null;
       const fromMeta = stationMap.get((grp.from.station || "").toUpperCase());
 
       const targets = grp.targets.map(function (t) {
         const n2 = parseFloat(t.northing);
         const e2 = parseFloat(t.easting);
+        const rl2 = parseFloat(t.rl);
         const toValid = Number.isFinite(n2) && Number.isFinite(e2);
+        const toRlValid = Number.isFinite(rl2);
         const toWgs = toValid ? HK80_PROJ.hk80ToWgs84(n2, e2) : null;
         const join = computeJoin(n1, e1, n2, e2);
+        const dRL = fromRlValid && toRlValid ? Number((rl2 - rl1).toFixed(6)) : null;
         const color = LINE_COLORS[joinIndex % LINE_COLORS.length];
         if (join) {
           totalJoins += 1;
@@ -1566,10 +1650,15 @@
         }
         const toMeta = stationMap.get((t.station || "").toUpperCase());
         return {
+          uid: t.uid,
           station: (t.station || "").trim(),
           mode: t.mode,
           n: n2,
           e: e2,
+          rl: rl2,
+          rlValid: toRlValid,
+          rlFormatted: formatRlInput(t.rl),
+          dRL: dRL,
           valid: toValid,
           wgs: toWgs,
           nFormatted: formatCoord(t.northing),
@@ -1583,11 +1672,16 @@
       });
 
       return {
+        uid: grp.uid,
         from: {
+          uid: grp.from.uid,
           station: (grp.from.station || "").trim(),
           mode: grp.from.mode,
           n: n1,
           e: e1,
+          rl: rl1,
+          rlValid: fromRlValid,
+          rlFormatted: formatRlInput(grp.from.rl),
           valid: fromValid,
           wgs: fromWgs,
           nFormatted: formatCoord(grp.from.northing),
@@ -1606,6 +1700,15 @@
   }
 
   let latestModel = null;
+  const modelListeners = [];
+
+  function notifyModelListeners() {
+    modelListeners.forEach(function (fn) {
+      try {
+        fn(latestModel);
+      } catch (_) {}
+    });
+  }
 
   function updateOutputs(autoFitMap) {
     latestModel = buildComputedModel();
@@ -1623,6 +1726,7 @@
     renderFormattedTable(latestModel);
     renderOfficialTxt(latestModel);
     mapController.setModel(latestModel, Boolean(autoFitMap));
+    notifyModelListeners();
   }
 
   function renderFormattedTable(model) {
@@ -1682,12 +1786,16 @@
 
       const rowsHtml = [];
       model.groups.forEach(function (g, gIdx) {
-        const atSub =
-          showDetails && g.from.geodeticInfo
-            ? '<span class="sub-detail">' +
-              escapeHtml(g.from.geodeticInfo.type + " · " + g.from.geodeticInfo.name) +
-              "</span>"
-            : "";
+        const atSubParts = [];
+        if (showDetails && g.from.geodeticInfo) {
+          atSubParts.push(g.from.geodeticInfo.type + " · " + g.from.geodeticInfo.name);
+        }
+        if (showDetails && g.from.rlValid) {
+          atSubParts.push("RL " + g.from.rlFormatted + " mPD");
+        }
+        const atSub = atSubParts.length
+          ? '<span class="sub-detail">' + escapeHtml(atSubParts.join(" · ")) + "</span>"
+          : "";
 
         rowsHtml.push(
           '<tr class="row-at' +
@@ -1713,12 +1821,16 @@
 
         g.targets.forEach(function (t) {
           const j = t.join;
-          const stnSub =
-            showDetails && t.geodeticInfo
-              ? '<span class="sub-detail">' +
-                escapeHtml(t.geodeticInfo.type + " · " + t.geodeticInfo.name) +
-                "</span>"
-              : "";
+          const stnSubParts = [];
+          if (showDetails && t.geodeticInfo) {
+            stnSubParts.push(t.geodeticInfo.type + " · " + t.geodeticInfo.name);
+          }
+          if (showDetails && t.rlValid) {
+            stnSubParts.push("RL " + t.rlFormatted + " mPD");
+          }
+          const stnSub = stnSubParts.length
+            ? '<span class="sub-detail">' + escapeHtml(stnSubParts.join(" · ")) + "</span>"
+            : "";
           const dNSub =
             showDetails && j
               ? '<span class="sub-detail">ΔN ' + (j.dN >= 0 ? "+" : "") + j.dN.toFixed(3) + "</span>"
@@ -1726,6 +1838,10 @@
           const dESub =
             showDetails && j
               ? '<span class="sub-detail">ΔE ' + (j.dE >= 0 ? "+" : "") + j.dE.toFixed(3) + "</span>"
+              : "";
+          const dRLSub =
+            showDetails && t.dRL !== null
+              ? '<span class="sub-detail">ΔRL ' + (t.dRL >= 0 ? "+" : "") + t.dRL.toFixed(3) + " m</span>"
               : "";
           const dmsSub =
             showDetails && j ? '<span class="sub-detail">' + escapeHtml(j.dmsBrg) + "</span>" : "";
@@ -1746,6 +1862,7 @@
               "</td>" +
               "<td>" +
               (j ? escapeHtml(j.distStr) : "—") +
+              dRLSub +
               "</td>" +
               "<td>" +
               (j ? escapeHtml(j.hpBrg) : "—") +
@@ -1797,12 +1914,16 @@
 
       const rowsHtml = [];
       model.groups.forEach(function (g, gIdx) {
-        const atSub =
-          showDetails && g.from.geodeticInfo
-            ? '<span class="sub-detail">' +
-              escapeHtml(g.from.geodeticInfo.type + " · " + g.from.geodeticInfo.name) +
-              "</span>"
-            : "";
+        const atSubParts = [];
+        if (showDetails && g.from.geodeticInfo) {
+          atSubParts.push(g.from.geodeticInfo.type + " · " + g.from.geodeticInfo.name);
+        }
+        if (showDetails && g.from.rlValid) {
+          atSubParts.push("RL " + g.from.rlFormatted + " mPD");
+        }
+        const atSub = atSubParts.length
+          ? '<span class="sub-detail">' + escapeHtml(atSubParts.join(" · ")) + "</span>"
+          : "";
 
         rowsHtml.push(
           '<tr class="row-at' +
@@ -1826,14 +1947,22 @@
 
         g.targets.forEach(function (t) {
           const j = t.join;
-          const stnSub =
-            showDetails && t.geodeticInfo
-              ? '<span class="sub-detail">' +
-                escapeHtml(t.geodeticInfo.type + " · " + t.geodeticInfo.name) +
-                "</span>"
-              : "";
+          const stnSubParts = [];
+          if (showDetails && t.geodeticInfo) {
+            stnSubParts.push(t.geodeticInfo.type + " · " + t.geodeticInfo.name);
+          }
+          if (showDetails && t.rlValid) {
+            stnSubParts.push("RL " + t.rlFormatted + " mPD");
+          }
+          const stnSub = stnSubParts.length
+            ? '<span class="sub-detail">' + escapeHtml(stnSubParts.join(" · ")) + "</span>"
+            : "";
           const dmsSub =
             showDetails && j ? '<span class="sub-detail">' + escapeHtml(j.dmsBrg) + "</span>" : "";
+          const dRLSub =
+            showDetails && t.dRL !== null
+              ? '<span class="sub-detail">ΔRL ' + (t.dRL >= 0 ? "+" : "") + t.dRL.toFixed(3) + " m</span>"
+              : "";
           const dNSub =
             showDetails && j
               ? '<span class="sub-detail">ΔN ' + (j.dN >= 0 ? "+" : "") + j.dN.toFixed(3) + "</span>"
@@ -1855,6 +1984,7 @@
               "</td>" +
               "<td>" +
               (j ? escapeHtml(j.distStr) : "—") +
+              dRLSub +
               "</td>" +
               "<td>" +
               escapeHtml(t.nFormatted || "—") +
@@ -1962,6 +2092,7 @@
       escapeHtml(stn.nStr) +
       " · E " +
       escapeHtml(stn.eStr) +
+      (stn.rlStr ? " · RL " + escapeHtml(stn.rlStr) + " mPD" : "") +
       '</div><div class="map-station-picker-list">' +
       options +
       "</div>";
@@ -2006,6 +2137,7 @@
       grp.from.station = stn.id;
       grp.from.northing = stn.nStr;
       grp.from.easting = stn.eStr;
+      grp.from.rl = stn.rlStr || "";
     } else {
       let target = null;
       for (let i = 0; i < grp.targets.length; i++) {
@@ -2023,6 +2155,7 @@
       target.station = stn.id;
       target.northing = stn.nStr;
       target.easting = stn.eStr;
+      target.rl = stn.rlStr || "";
     }
 
     closeStationPicker();
@@ -3610,14 +3743,17 @@
         "From_Station",
         "From_Northing",
         "From_Easting",
+        "From_RL_mPD",
         "To_Station",
         "To_Northing",
         "To_Easting",
+        "To_RL_mPD",
         "H_Distance_m",
         "Bearing_HP",
         "Bearing_DMS",
         "dN_m",
         "dE_m",
+        "dRL_m",
         "Remarks"
       ]
     ];
@@ -3629,14 +3765,17 @@
           g.from.station,
           g.from.nFormatted,
           g.from.eFormatted,
+          g.from.rlFormatted,
           t.station,
           t.nFormatted,
           t.eFormatted,
+          t.rlFormatted,
           j ? j.distStr : "",
           j ? j.hpBrg : "",
           j ? j.dmsBrg : "",
           j ? j.dN.toFixed(3) : "",
           j ? j.dE.toFixed(3) : "",
+          t.dRL !== null ? t.dRL.toFixed(3) : "",
           t.remark
         ]);
       });
@@ -3860,12 +3999,104 @@
     });
   }
 
+  // =========================================================================
+  // Top-Level Page Navigation (Join Computation <-> Check of Origin)
+  // =========================================================================
+
+  let activePage = "join";
+  const pageListeners = [];
+
+  function navigateToPage(pageName, groupIndex) {
+    const target = pageName === "check-origin" ? "check-origin" : "join";
+    activePage = target;
+
+    const joinPageEl = document.getElementById("pageJoinComputation");
+    const checkPageEl = document.getElementById("pageCheckOrigin");
+    if (joinPageEl) joinPageEl.classList.toggle("hidden", target !== "join");
+    if (checkPageEl) checkPageEl.classList.toggle("hidden", target !== "check-origin");
+
+    document.querySelectorAll("[data-page-nav]").forEach(function (btn) {
+      const isCurrent = btn.getAttribute("data-page-nav") === target;
+      btn.classList.toggle("active", isCurrent);
+      btn.setAttribute("aria-current", isCurrent ? "page" : "false");
+    });
+
+    const desiredHash = target === "check-origin" ? "#check-origin" : "#join";
+    if (window.location.hash !== desiredHash) {
+      try {
+        history.replaceState(null, "", desiredHash);
+      } catch (_) {}
+    }
+
+    if (target === "join") {
+      setTimeout(function () {
+        mapController.render();
+      }, 30);
+    }
+
+    pageListeners.forEach(function (fn) {
+      try {
+        fn(target, groupIndex);
+      } catch (_) {}
+    });
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function initPageNavigation() {
+    document.querySelectorAll("[data-page-nav]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        navigateToPage(btn.getAttribute("data-page-nav"));
+      });
+    });
+
+    window.addEventListener("hashchange", function () {
+      const h = (window.location.hash || "").toLowerCase();
+      if (h === "#check-origin" && activePage !== "check-origin") {
+        navigateToPage("check-origin");
+      } else if ((h === "#join" || h === "") && activePage !== "join") {
+        navigateToPage("join");
+      }
+    });
+
+    if ((window.location.hash || "").toLowerCase() === "#check-origin") {
+      navigateToPage("check-origin");
+    }
+  }
+
+  // Shared bridge for check-origin.js
+  window.HK_JOIN_APP = {
+    getModel: function () {
+      return latestModel || buildComputedModel();
+    },
+    getMeta: function () {
+      readMetaFromInputs();
+      return { template: state.template, meta1: state.meta1, meta2: state.meta2 };
+    },
+    getStation: function (id) {
+      return stationMap.get(String(id || "").trim().toUpperCase()) || null;
+    },
+    onModelUpdate: function (fn) {
+      if (typeof fn === "function") modelListeners.push(fn);
+    },
+    onPageChange: function (fn) {
+      if (typeof fn === "function") pageListeners.push(fn);
+    },
+    navigateTo: navigateToPage,
+    computeJoin: computeJoin,
+    escapeHtml: escapeHtml,
+    showToast: showToast,
+    downloadFile: downloadFile,
+    getSuggestedBaseFilename: getSuggestedBaseFilename
+  };
+
   // Initialize App & Immediately Connect to Live HKSAR CSDI / SMO APIs
   applyMapSize(loadSavedMapSize(), false);
   mapController.init();
   syncMetaInputsFromState();
   renderGroupsEditor();
   bindEvents();
+  initPageNavigation();
   updateOutputs(true);
   syncLiveCsdiGeodeticApi(false);
 })();

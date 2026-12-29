@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HK1980 Join Computation — Hong Kong Land Surveying</title>
+  <title>HK1980 Join Computation &amp; Check of Origin — Hong Kong Land Surveying</title>
   <meta name="description" content="Hong Kong HK1980 Grid Join Computation tool for land surveying. Live CSDI & SMO API integration with offline fallback, formatted table view, official .txt printouts, and interactive map." />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -22,10 +22,18 @@
           </svg>
         </div>
         <div>
-          <h1>HK1980 Join Computation</h1>
+          <h1>HK1980 Join Computation &amp; Check of Origin</h1>
           <p class="subtitle">Hong Kong Land Surveying · SMO Geodetic &amp; Custom Station Join Calculator</p>
         </div>
       </div>
+      <nav class="header-nav" aria-label="Primary Page Navigation">
+        <button type="button" class="nav-page-btn active" data-page-nav="join" aria-current="page">
+          Join Computation
+        </button>
+        <button type="button" class="nav-page-btn" data-page-nav="check-origin" aria-current="false">
+          Check of Origin
+        </button>
+      </nav>
       <div class="header-badges">
         <span class="pill pill-datum" title="Hong Kong 1980 Grid System (EPSG:2326)">HK1980 Grid</span>
         <span class="pill pill-api syncing" id="dbStatusBadge" title="Connects to HKSAR CSDI &amp; SMO Geodetic APIs automatically when online">⟳ Syncing HK CSDI Live API…</span>
@@ -34,7 +42,7 @@
     </div>
   </header>
 
-  <main class="container page-stack">
+  <main class="container page-stack" id="pageJoinComputation">
     <!-- ===================================================================
          ROW 1 (FULL WIDTH): STEP 1 — OUTPUT TEMPLATE & JOB METADATA
          =================================================================== -->
@@ -345,12 +353,212 @@
 
       <div class="map-legend-bar" id="mapJoinLegend"></div>
     </section>
+
+    <div class="page-bottom-nav no-print">
+      <button type="button" class="btn btn-primary" id="btnBottomGoCheckOrigin" data-page-nav="check-origin">
+        Proceed to Check of Origin →
+      </button>
+    </div>
+  </main>
+
+  <!-- =======================================================================
+       PAGE 2: CHECK OF ORIGIN (Field Verification Against Join Computation)
+       ======================================================================= -->
+  <main class="container page-stack hidden" id="pageCheckOrigin" aria-label="Check of Origin">
+    <!-- ROW 1: Origin Setup & Tolerance Standard -->
+    <section class="card setup-card no-print" aria-label="Check of Origin Setup and Tolerances">
+      <div class="card-header">
+        <div>
+          <span class="step-tag">Step 1</span>
+          <h2>Origin Setup &amp; Tolerance Standard</h2>
+        </div>
+        <div class="preset-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCoBackToJoin">← Edit Stations in Join</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCoLoadDemo" title="Fill realistic sample field observations for the selected standpoint group">Load Demo Field Data</button>
+          <button type="button" class="btn btn-danger-ghost btn-sm" id="btnCoClearObs" title="Clear field observations for this standpoint group">Clear Field Data</button>
+        </div>
+      </div>
+
+      <div class="co-setup-grid">
+        <!-- Left Pane: Origin Group & Instrument Settings -->
+        <div class="step1-pane">
+          <div class="pane-heading">Occupied Standpoint &amp; Observation Mode</div>
+          <div class="co-controls-grid">
+            <div class="field co-span-2">
+              <label for="coGroupSelect">Select Standpoint Group (from Join Computation)</label>
+              <select id="coGroupSelect"></select>
+            </div>
+            <div class="field">
+              <label for="coHiInput">Height of Instrument HI (m)</label>
+              <input type="text" id="coHiInput" class="mono-input" inputmode="decimal" placeholder="e.g. 1.520" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label>Face Observation Mode</label>
+              <div class="mode-toggle co-full-toggle" role="group" aria-label="Face Observation Mode">
+                <button type="button" class="mode-btn active" data-co-face="fl">FL Only</button>
+                <button type="button" class="mode-btn" data-co-face="flfr">FL &amp; FR</button>
+              </div>
+            </div>
+          </div>
+          <div class="co-standpoint-bar" id="coStandpointSummary"></div>
+        </div>
+
+        <!-- Right Pane: Tolerance Standard Selection -->
+        <div class="step1-pane">
+          <div class="pane-heading">Tolerance Requirement Standard</div>
+          <div class="co-std-grid" role="radiogroup" aria-label="Tolerance Standard">
+            <label class="co-std-card active" data-co-std-card="cop_v5">
+              <input type="radio" name="coToleranceStd" value="cop_v5" checked />
+              <div class="co-std-title">COP v5 (Cap. 473)</div>
+              <div class="co-std-desc">Brg &amp; Incl. Angle: ±2′ / ±1′ / ±30″ · Dist: ±(0.015 + 100 ppm)</div>
+            </label>
+            <label class="co-std-card" data-co-std-card="ss_class_a">
+              <input type="radio" name="coToleranceStd" value="ss_class_a" />
+              <div class="co-std-title">Survey Section — Class A</div>
+              <div class="co-std-desc">Brg: ±5″ · Dist: ±(0.010 + 33 ppm)</div>
+            </label>
+            <label class="co-std-card" data-co-std-card="ss_class_b">
+              <input type="radio" name="coToleranceStd" value="ss_class_b" />
+              <div class="co-std-title">Survey Section — Class B</div>
+              <div class="co-std-desc">Brg: &lt;100m ±1′ / ≥100m ±30″ · Dist: ±(0.015 + 100 ppm)</div>
+            </label>
+            <label class="co-std-card" data-co-std-card="custom">
+              <input type="radio" name="coToleranceStd" value="custom" />
+              <div class="co-std-title">User Self-Defined</div>
+              <div class="co-std-desc">Custom angle tiers &amp; distance formula</div>
+            </label>
+          </div>
+
+          <div class="co-custom-box hidden" id="coCustomTolBox">
+            <div class="co-custom-row">
+              <div class="field">
+                <label for="coCustAngUnder15">Angle &lt;15m (± sec)</label>
+                <input type="number" id="coCustAngUnder15" class="mono-input" min="0" step="1" value="120" />
+              </div>
+              <div class="field">
+                <label for="coCustAng15to150">Angle 15–150m (± sec)</label>
+                <input type="number" id="coCustAng15to150" class="mono-input" min="0" step="1" value="60" />
+              </div>
+              <div class="field">
+                <label for="coCustAngOver150">Angle &gt;150m (± sec)</label>
+                <input type="number" id="coCustAngOver150" class="mono-input" min="0" step="1" value="30" />
+              </div>
+            </div>
+            <div class="co-custom-row co-custom-row-2">
+              <div class="field">
+                <label for="coCustDistFixed">Dist. Constant a (± m)</label>
+                <input type="number" id="coCustDistFixed" class="mono-input" min="0" step="0.001" value="0.010" />
+              </div>
+              <div class="field">
+                <label for="coCustDistPpm">Dist. Scale b (ppm)</label>
+                <input type="number" id="coCustDistPpm" class="mono-input" min="0" step="1" value="50" />
+              </div>
+            </div>
+          </div>
+
+          <div class="co-tol-note" id="coTolFormulaNote"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROW 2: Field Observation Inputs -->
+    <section class="card no-print" aria-label="Field Data Input">
+      <div class="card-header">
+        <div>
+          <span class="step-tag">Step 2</span>
+          <h2>Input Field Observations (Hz, V, HD, SD, HT)</h2>
+        </div>
+        <div class="co-hint-pill">Angles in HP <code>DDD.MMSS</code> (e.g. <code>188.0319</code>) or <code>DDD MM SS</code> · V = Zenith (<code>90°</code> horizontal)</div>
+      </div>
+      <div class="table-scroll">
+        <table class="co-input-table" id="coInputTable">
+          <thead id="coInputHead"></thead>
+          <tbody id="coInputBody"></tbody>
+        </table>
+      </div>
+      <p class="helper-note co-input-foot">
+        If <strong>HD</strong> is left blank and both <strong>SD</strong> and <strong>V</strong> are entered, Horizontal Distance is automatically computed as <code>SD × sin(V)</code>. Reduced Level difference is computed for display only (no tolerance comparison).
+      </p>
+    </section>
+
+    <!-- ROW 3: Check of Origin Computation & Verification Results -->
+    <section class="card output-card" id="coResultsSection" aria-label="Check of Origin Results">
+      <div class="output-header no-print">
+        <div class="output-title-row">
+          <div>
+            <span class="step-tag">Step 3</span>
+            <h2>Check of Origin Results &amp; Tolerance Verification</h2>
+          </div>
+          <div class="export-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btnCoCopyTxt">Copy <code>.txt</code></button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnCoDownloadTxt">Download <code>.txt</code></button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnCoDownloadCsv">CSV</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnCoPrint">Print</button>
+          </div>
+        </div>
+
+        <div class="output-subbar">
+          <div class="view-tabs" role="tablist" aria-label="Check of Origin View Tabs">
+            <button type="button" role="tab" aria-selected="true" class="co-tab-btn active" data-co-tab="table" id="coTabBtnTable">
+              Formatted Check Table
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="co-tab-btn" data-co-tab="txt" id="coTabBtnTxt">
+              Plain-Text Report (<code>.txt</code>)
+            </button>
+          </div>
+          <span class="summary-unit" id="coActiveStdSummary">COP v5 (Cap. 473)</span>
+        </div>
+      </div>
+
+      <div class="co-verdict-banner" id="coVerdictBanner"></div>
+
+      <div class="tab-pane active" id="coPaneTable" role="tabpanel" aria-labelledby="coTabBtnTable">
+        <div class="report-sheet">
+          <div id="coReportHeader" class="report-meta-box"></div>
+          <div class="table-scroll">
+            <table class="survey-table co-result-table" id="coResultTable">
+              <thead id="coResultHead"></thead>
+              <tbody id="coResultBody"></tbody>
+            </table>
+          </div>
+          <div id="coInclAngleSection" class="co-incl-section hidden">
+            <div class="co-incl-title">Included Angle Check (COP v5 — Cap. 473)</div>
+            <div class="table-scroll">
+              <table class="survey-table co-result-table" id="coInclAngleTable">
+                <thead>
+                  <tr>
+                    <th class="col-left">RAY PAIR</th>
+                    <th>COMPUTED INCL. ANGLE</th>
+                    <th>OBS. INCL. ANGLE</th>
+                    <th>INCL. ANGLE DIFF &amp; TOL.</th>
+                  </tr>
+                </thead>
+                <tbody id="coInclAngleBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="bearing-legend">
+            <span id="coLegendTolRule"><strong>Angular Tol. Rule:</strong> Included angle tolerance governed by shorter ray distance (<code>&lt;15m: ±2′00″</code>, <code>15–150m: ±1′00″</code>, <code>&gt;150m: ±0′30″</code>)</span>
+            <span><strong>RL Diff:</strong> Display only (no pass/fail comparison)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-pane hidden" id="coPaneTxt" role="tabpanel" aria-labelledby="coTabBtnTxt">
+        <div class="txt-controls no-print">
+          <span class="txt-filename" id="coTxtFilename">HK1980_CHECK_ORIGIN.txt</span>
+        </div>
+        <div class="txt-preview-wrap paper-theme">
+          <pre id="coTxtOutputPre" aria-label="Plain text check of origin report"></pre>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer no-print">
     <div class="container footer-inner">
       <div>
-        <strong>HK1980 Join Computation</strong> · Live HKSAR CSDI &amp; SMO Geodetic API Integration + Offline Fallback
+        <strong>HK1980 Join Computation &amp; Check of Origin</strong> · Live HKSAR CSDI &amp; SMO Geodetic API Integration + Offline Fallback
       </div>
       <div class="footer-note">
         Live station data, coordinate transformations &amp; basemaps accessed from Common Spatial Data Infrastructure (<a href="https://portal.csdi.gov.hk/" target="_blank" rel="noopener">CSDI Portal</a>) and Survey and Mapping Office (SMO), Lands Department (<a href="https://www.geodetic.gov.hk/en/gi/geod-data.htm" target="_blank" rel="noopener">geodetic.gov.hk</a>).
@@ -363,5 +571,6 @@
 
   <script src="stations.js"></script>
   <script src="app.js"></script>
+  <script src="check-origin.js"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const REQUIRED_FILES = ["index.html", "styles.css", "app.js", "stations.js"];
+const REQUIRED_FILES = ["index.html", "styles.css", "app.js", "check-origin.js", "stations.js"];
 const OPTIONAL_FILES = ["LICENSE", "README.md"];
 const STANDALONE_FILE = "standalone.html";
 const STATION_TYPES = ["TRIG", "TRAV", "SATREF", "BM"];
@@ -128,7 +128,7 @@ function countStations(source) {
 }
 
 function checkIndexReferences(indexHtml) {
-  ["styles.css", "app.js", "stations.js"].forEach(function (asset) {
+  ["styles.css", "app.js", "check-origin.js", "stations.js"].forEach(function (asset) {
     if (!indexHtml.includes(asset)) {
       fail("index.html does not reference " + asset);
     }
@@ -236,7 +236,7 @@ function buildBundle(sourceDir, outputDir, includeStandalone, stationInfo, stamp
   });
 
   const manifest = {
-    project: "HK1980 Join Computation",
+    project: "HK1980 Join Computation & Check of Origin",
     generatedAt: stamp,
     repository: process.env.GITHUB_REPOSITORY || "",
     commit: process.env.GITHUB_SHA || "",
@@ -309,6 +309,7 @@ function main() {
   const indexHtml = readTextFile(path.join(sourceDir, "index.html"), "index.html");
   const stylesCss = readTextFile(path.join(sourceDir, "styles.css"), "styles.css");
   const appSource = readTextFile(path.join(sourceDir, "app.js"), "app.js");
+  const checkOriginSource = readTextFile(path.join(sourceDir, "check-origin.js"), "check-origin.js");
   const stationsSource = readTextFile(path.join(sourceDir, "stations.js"), "stations.js");
 
   if (indexHtml) checkIndexReferences(indexHtml);
@@ -316,6 +317,7 @@ function main() {
     warn("styles.css does not contain the expected .map-viewport rule");
   }
   if (appSource) assertParsesJavaScript(appSource, "app.js");
+  if (checkOriginSource) assertParsesJavaScript(checkOriginSource, "check-origin.js");
   if (stationsSource) {
     assertParsesJavaScript(stationsSource, "stations.js");
     if (!stationsSource.includes("window.HK_GEODETIC_STATIONS")) {

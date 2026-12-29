@@ -1,4 +1,4 @@
-# HK1980 Join Computation (Hong Kong Land Surveying)
+# HK1980 Join Computation & Check of Origin (Hong Kong Land Surveying)
 
 A lightweight, 100% client-side web application for performing **HK1980 Grid Join Computations** (Horizontal Distance & Whole Circle Bearing) in Hong Kong land surveying tasks.
 
