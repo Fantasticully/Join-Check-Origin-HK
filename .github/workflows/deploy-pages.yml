@@ -32,8 +32,8 @@ jobs:
         uses: actions/checkout@v7
 
       # Repository-root JavaScript action (runs on Node.js 24): validates app.js /
-      # stations.js / standalone.html and assembles the deployable bundle.
-      - name: Validate & build HK1980 Join Computation site
+      # check-origin.js / stations.js / standalone.html and assembles the deployable bundle.
+      - name: Validate & build HK1980 Join Computation & Check of Origin site
         id: bundle
         uses: ./
         with:

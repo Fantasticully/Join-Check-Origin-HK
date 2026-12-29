@@ -51,7 +51,8 @@ Designed to work **offline out-of-the-box** on desktop PCs, laptops, tablets, an
 ├── index.html        # Modular web app entry point
 ├── styles.css        # Responsive desktop, mobile & print styles
 ├── app.js            # Join computation engine, autocomplete & template formatters
-├── stations.js       # Embedded HK1980 SMO Geodetic Control Station database (6,329 stations)
+├── check-origin.js   # Check of Origin field verification engine & Traverse Field Book formatter
+├── stations.js       # Embedded HK1980 SMO Geodetic Control Station database (6,329 stations, with RL)
 ├── standalone.html   # All-in-one single HTML file (CSS + JS + 6,329 stations bundled inline)
 ├── LICENSE           # GNU General Public License v3.0 (GPL-3.0)
 └── README.md         # Documentation
@@ -103,8 +104,8 @@ The repository ships a **repository-level JavaScript action** — `action.yml` �
 | Step | Detail |
 | --- | --- |
 | Inputs | `source-dir` (default `.`), `output-dir` (default `dist`), `include-standalone` (default `true`), `mode` (`build` or `validate`) |
-| Validation | Parses `app.js` and `stations.js` (compile-only, nothing executed), checks `index.html` references, and verifies the embedded 230 `TRIG` / 4,218 `TRAV` / 19 `SATREF` / 1,862 `BM` stations |
-| Build | Copies `index.html`, `styles.css`, `app.js`, `stations.js`, `LICENSE`, `README.md` and optional `standalone.html` into `dist/`, then writes `dist/build-info.json` (commit, run id, station counts, per-file sizes and SHA-256) |
+| Validation | Parses `app.js`, `check-origin.js` and `stations.js` (compile-only, nothing executed), checks `index.html` references, and verifies the embedded 230 `TRIG` / 4,218 `TRAV` / 19 `SATREF` / 1,862 `BM` stations |
+| Build | Copies `index.html`, `styles.css`, `app.js`, `check-origin.js`, `stations.js`, `LICENSE`, `README.md` and optional `standalone.html` into `dist/`, then writes `dist/build-info.json` (commit, run id, station counts, per-file sizes and SHA-256) |
 | Outputs | `site-path`, `file-count`, `station-count`, `build-stamp` |
 
 ### Use the repository as an action (Node.js 24)

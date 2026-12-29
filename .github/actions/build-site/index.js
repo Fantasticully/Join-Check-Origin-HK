@@ -24,6 +24,7 @@ const STATION_TYPES = ["TRIG", "TRAV", "SATREF", "BM"];
 const DOCUMENTED_STATION_TOTAL = 6329;
 const MIN_EXPECTED_STATIONS = 1000;
 const APP_SCRIPT_BANNER = "HK1980 Join Computation — Application Logic (v3)";
+const CHECK_ORIGIN_SCRIPT_BANNER = "HK1980 Check of Origin — Field Verification Engine";
 
 const problems = [];
 const warnings = [];
@@ -142,14 +143,17 @@ function checkStandalone(standaloneHtml) {
   if (!standaloneHtml.includes("window.HK_GEODETIC_STATIONS")) {
     fail("standalone.html does not inline the window.HK_GEODETIC_STATIONS dataset");
   }
-  if (scriptCount < 2) {
-    fail("standalone.html should contain at least two <script> blocks (found " + scriptCount + ")");
+  if (scriptCount < 3) {
+    fail("standalone.html should contain at least three <script> blocks (found " + scriptCount + ")");
   }
   if (styleCount < 1) {
     fail("standalone.html should contain an inline <style> block");
   }
   if (!standaloneHtml.includes(APP_SCRIPT_BANNER)) {
     warn("standalone.html does not contain the expected app.js banner; it may be out of date");
+  }
+  if (!standaloneHtml.includes(CHECK_ORIGIN_SCRIPT_BANNER)) {
+    warn("standalone.html does not contain the expected check-origin.js banner; it may be out of date");
   }
 }
 
@@ -274,7 +278,7 @@ function reportAndExit() {
       console.log("::error::" + problem);
     });
     writeSummary(
-      "### ❌ HK1980 Join Computation — site validation failed\n\n" +
+      "### ❌ HK1980 Join Computation & Check of Origin — site validation failed\n\n" +
         problems
           .map(function (problem) {
             return "- " + problem;
@@ -357,7 +361,7 @@ function main() {
 
   writeSummary(
     [
-      "### " + (mode === "build" ? "📦" : "✅") + " HK1980 Join Computation — " + mode,
+      "### " + (mode === "build" ? "📦" : "✅") + " HK1980 Join Computation & Check of Origin — " + mode,
       "",
       "| Metric | Value |",
       "| --- | --- |",
@@ -371,7 +375,7 @@ function main() {
     ].join("\n")
   );
 
-  console.log("HK1980 Join Computation action completed (mode: " + mode + ")");
+  console.log("HK1980 Join Computation & Check of Origin action completed (mode: " + mode + ")");
   console.log("Source: " + sourceDir);
   if (mode === "build") {
     console.log("Bundle: " + outputDir + " (" + copied.length + " files)");

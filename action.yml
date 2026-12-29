@@ -1,5 +1,5 @@
-name: 'HK1980 Join Computation — Build Site Bundle'
-description: 'Validates and assembles the HK1980 Join Computation static website files (modular build + optional standalone bundle) into a deployable folder.'
+name: 'HK1980 Join Computation & Check of Origin — Build Site Bundle'
+description: 'Validates and assembles the HK1980 Join Computation & Check of Origin static website files (modular build + optional standalone bundle) into a deployable folder.'
 author: 'Fantasticully'
 
 branding:
@@ -8,7 +8,7 @@ branding:
 
 inputs:
   source-dir:
-    description: 'Folder that contains index.html, styles.css, app.js, stations.js and standalone.html'
+    description: 'Folder that contains index.html, styles.css, app.js, check-origin.js, stations.js and standalone.html'
     required: false
     default: '.'
   output-dir:
