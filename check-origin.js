@@ -1442,7 +1442,9 @@
 
   els.btnCopyTxt.addEventListener("click", function () {
     const text = els.txtOutputPre.textContent || "";
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+    if (typeof app.copyText === "function") {
+      app.copyText(text, "Copied Check of Origin .txt report to clipboard");
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
         app.showToast("Copied Check of Origin .txt report to clipboard");
       });

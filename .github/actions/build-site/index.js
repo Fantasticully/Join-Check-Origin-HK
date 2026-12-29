@@ -26,6 +26,7 @@ const MIN_EXPECTED_STATIONS = 1000;
 const APP_SCRIPT_BANNER = "HK1980 Join Computation — Application Logic (v3)";
 const CHECK_ORIGIN_SCRIPT_BANNER = "HK1980 Check of Origin — Field Verification Engine";
 const GEOINFO_GSS_MARKER = "https://www.map.gov.hk/gm/map/s/gss";
+const SUMMARY_SHEET_MARKER = "https://www.geodetic.gov.hk/summarysheet";
 
 const problems = [];
 const warnings = [];
@@ -158,6 +159,9 @@ function checkStandalone(standaloneHtml) {
   }
   if (!standaloneHtml.includes(GEOINFO_GSS_MARKER)) {
     warn("standalone.html does not contain the GeoInfo Map GSS station lookup URL; it may be out of date");
+  }
+  if (!standaloneHtml.includes(SUMMARY_SHEET_MARKER)) {
+    warn("standalone.html does not contain the SMO Station Summary Sheet PDF URL; it may be out of date");
   }
 }
 
@@ -328,6 +332,9 @@ function main() {
     assertParsesJavaScript(appSource, "app.js");
     if (!appSource.includes(GEOINFO_GSS_MARKER)) {
       warn("app.js does not contain the expected GeoInfo Map GSS station lookup URL");
+    }
+    if (!appSource.includes(SUMMARY_SHEET_MARKER)) {
+      warn("app.js does not contain the expected SMO Station Summary Sheet PDF URL");
     }
   }
   if (checkOriginSource) assertParsesJavaScript(checkOriginSource, "check-origin.js");

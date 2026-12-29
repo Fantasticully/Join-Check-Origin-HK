@@ -20,11 +20,18 @@
   const SMO_TRANSFORM_API = "https://www.geodetic.gov.hk/transform/v2/";
   const GEOINFO_GSS_SEARCH_URL = "https://www.map.gov.hk/gm/map/search/gss";
   const GEOINFO_GSS_STATION_BASE_URL = "https://www.map.gov.hk/gm/map/s/gss";
+  const SMO_SUMMARY_SHEET_BASE_URL = "https://www.geodetic.gov.hk/summarysheet";
 
   function getGeoInfoStationUrl(stationNo) {
     const clean = String(stationNo || "").trim();
     if (!clean) return GEOINFO_GSS_SEARCH_URL + "?lg=en";
     return GEOINFO_GSS_STATION_BASE_URL + "/" + encodeURIComponent(clean) + "?lg=en";
+  }
+
+  function getStationSummaryPdfUrl(stationNo) {
+    const clean = String(stationNo || "").trim();
+    if (!clean) return "";
+    return SMO_SUMMARY_SHEET_BASE_URL + "/" + encodeURIComponent(clean) + ".pdf";
   }
 
   // Station Registry (initialized immediately from embedded offline backup, then live-refreshed via CSDI API on every page open)
@@ -389,7 +396,6 @@
             lat: Number(data.wgsLat),
             lon: Number(data.wgsLong)
           });
-          allStationsWgs = null;
           if (latestModel) {
             latestModel = buildComputedModel();
             mapController.setModel(latestModel, false);
@@ -1134,13 +1140,22 @@
       header.appendChild(hdrBtns);
       box.appendChild(header);
 
-      box.appendChild(createStationEntryEl(grp, grp.from, true, gIndex, -1));
-
       const targetsWrap = document.createElement("div");
       targetsWrap.className = "targets-list";
+      const refreshTargetChips = [];
       grp.targets.forEach(function (targetPt, tIndex) {
-        targetsWrap.appendChild(createStationEntryEl(grp, targetPt, false, gIndex, tIndex));
+        const targetEl = createStationEntryEl(grp, targetPt, false, gIndex, tIndex, null);
+        targetsWrap.appendChild(targetEl);
+        if (typeof targetEl._refreshRowMeta === "function") {
+          refreshTargetChips.push(targetEl._refreshRowMeta);
+        }
       });
+      const refreshGroupTargets = function () {
+        refreshTargetChips.forEach(function (fn) {
+          fn();
+        });
+      };
+      box.appendChild(createStationEntryEl(grp, grp.from, true, gIndex, -1, refreshGroupTargets));
       box.appendChild(targetsWrap);
 
       const footer = document.createElement("div");
@@ -1161,7 +1176,7 @@
     });
   }
 
-  function createStationEntryEl(grp, pt, isAt, gIndex, tIndex) {
+  function createStationEntryEl(grp, pt, isAt, gIndex, tIndex, onStandpointChanged) {
     const entry = document.createElement("div");
     entry.className = "station-entry " + (isAt ? "at-entry" : "to-entry");
 
@@ -1531,8 +1546,8 @@
         eInput.value = pt.easting;
         rlInput.value = pt.rl;
         dropdown.classList.add("hidden");
-        if (isAt) renderGroupsEditor();
-        else refreshRowMeta();
+        refreshRowMeta();
+        if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
         updateOutputs(true);
       } else if (item.kind === "switch_custom") {
         pt.mode = "custom";
@@ -1562,6 +1577,7 @@
       }
       openAutocomplete();
       refreshRowMeta();
+      if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
       updateOutputs(matchedExact);
     });
 
@@ -1589,27 +1605,29 @@
     stnInput.addEventListener("blur", function () {
       setTimeout(function () {
         dropdown.classList.add("hidden");
-        if (isAt) renderGroupsEditor();
+        if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
       }, 150);
     });
 
     nInput.addEventListener("input", function () {
       pt.northing = nInput.value.trim();
       refreshRowMeta();
+      if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
       updateOutputs(false);
     });
     nInput.addEventListener("blur", function () {
-      if (isAt) renderGroupsEditor();
+      if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
       mapController.fitToModel();
     });
 
     eInput.addEventListener("input", function () {
       pt.easting = eInput.value.trim();
       refreshRowMeta();
+      if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
       updateOutputs(false);
     });
     eInput.addEventListener("blur", function () {
-      if (isAt) renderGroupsEditor();
+      if (isAt && typeof onStandpointChanged === "function") onStandpointChanged();
       mapController.fitToModel();
     });
 
@@ -1623,6 +1641,7 @@
       updateOutputs(false);
     });
 
+    entry._refreshRowMeta = refreshRowMeta;
     refreshRowMeta();
     return entry;
   }
@@ -2096,6 +2115,7 @@
       .join("");
 
     const geoInfoUrl = getGeoInfoStationUrl(stn.id);
+    const summaryPdfUrl = getStationSummaryPdfUrl(stn.id);
     const geoInfoAction =
       '<div class="map-station-picker-divider"></div>' +
       '<a class="map-station-picker-btn map-station-picker-geoinfo" href="' +
@@ -2105,7 +2125,17 @@
       ' on GeoInfo Map (GSS)">' +
       '<span class="picker-role-symbol picker-role-geoinfo">GSS</span>' +
       "<span>Open Station Info in GeoInfo Map ↗</span>" +
-      "</a>";
+      "</a>" +
+      (summaryPdfUrl
+        ? '<a class="map-station-picker-btn map-station-picker-summary" href="' +
+          escapeHtml(summaryPdfUrl) +
+          '" target="_blank" rel="noopener noreferrer" title="Open station summary sheet PDF for ' +
+          escapeHtml(stn.id) +
+          '">' +
+          '<span class="picker-role-symbol picker-role-summary">PDF</span>' +
+          "<span>Open Station Summary Sheet ↗</span>" +
+          "</a>"
+        : "");
 
     els.mapStationPicker.innerHTML =
       '<div class="map-station-picker-head"><span>' +
@@ -2145,16 +2175,17 @@
       });
     });
 
-    const geoInfoLink = els.mapStationPicker.querySelector(".map-station-picker-geoinfo");
-    if (geoInfoLink) {
-      geoInfoLink.addEventListener("mousedown", function (ev) {
-        ev.stopPropagation();
+    els.mapStationPicker
+      .querySelectorAll(".map-station-picker-geoinfo, .map-station-picker-summary")
+      .forEach(function (linkEl) {
+        linkEl.addEventListener("mousedown", function (ev) {
+          ev.stopPropagation();
+        });
+        linkEl.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          setTimeout(closeStationPicker, 0);
+        });
       });
-      geoInfoLink.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        setTimeout(closeStationPicker, 0);
-      });
-    }
 
     const closeBtn = els.mapStationPicker.querySelector("#btnCloseStationPicker");
     if (closeBtn) closeBtn.addEventListener("click", closeStationPicker);
@@ -2225,11 +2256,22 @@
     let hasFittedOnce = false;
     let exporting = false;
 
-    const MIN_ZOOM = 10;
-    const MAX_ZOOM = 22;
-    // Basemap tile services stop earlier: LandsD layers at z20, OpenStreetMap at z19.
+    const MIN_ZOOM = 11;
+    const MAX_ZOOM = 20;
+    // Basemap native tile limits: LandsD layers publish z10–z20; OpenStreetMap publishes z0–z19 (overzoomed 2x at z20).
     const LANDSD_TILE_MAX_ZOOM = 20;
     const OSM_TILE_MAX_ZOOM = 19;
+
+    // Hong Kong SAR geographic bounds with navigation buffer (wide enough for left/right panning at zoom 11).
+    const HK_MAP_BOUNDS = {
+      minLat: 22.06,
+      maxLat: 22.65,
+      minLon: 113.60,
+      maxLon: 114.68
+    };
+
+    // Cached tile DOM nodes keyed by "basemap:nativeZ/tx/ty#layerIdx" for flicker-free panning
+    const activeTileNodes = new Map();
 
     // All-geodetic-control-points layer tuning
     const MAX_ALL_STATION_MARKERS = 1200;
@@ -2238,6 +2280,35 @@
     // 0.0254 m / 96 dpi: converts metres-per-pixel into a map-ratio denominator.
     const MAP_METRE_PER_SCREEN_METRE = 0.0002645833;
 
+    function clampCenter() {
+      const vp = getViewportSize();
+      const minWx = lonToWorldX(HK_MAP_BOUNDS.minLon, zoom);
+      const maxWx = lonToWorldX(HK_MAP_BOUNDS.maxLon, zoom);
+      const minWy = latToWorldY(HK_MAP_BOUNDS.maxLat, zoom);
+      const maxWy = latToWorldY(HK_MAP_BOUNDS.minLat, zoom);
+
+      const halfW = vp.w / 2;
+      const halfH = vp.h / 2;
+
+      let cx = lonToWorldX(centerLon, zoom);
+      let cy = latToWorldY(centerLat, zoom);
+
+      if (maxWx - minWx <= vp.w) {
+        cx = (minWx + maxWx) / 2;
+      } else {
+        cx = Math.max(minWx + halfW, Math.min(maxWx - halfW, cx));
+      }
+
+      if (maxWy - minWy <= vp.h) {
+        cy = (minWy + maxWy) / 2;
+      } else {
+        cy = Math.max(minWy + halfH, Math.min(maxWy - halfH, cy));
+      }
+
+      centerLon = worldXToLon(cx, zoom);
+      centerLat = worldYToLat(cy, zoom);
+    }
+
     function getBasemapMaxZoom() {
       if (basemap === "osm") return OSM_TILE_MAX_ZOOM;
       if (basemap === "grid") return MAX_ZOOM;
@@ -2245,7 +2316,18 @@
     }
 
     function isGridFallback() {
-      return basemap === "grid" || zoom > getBasemapMaxZoom();
+      return basemap === "grid";
+    }
+
+    function updateZoomButtons() {
+      if (els.btnZoomIn) {
+        els.btnZoomIn.disabled = zoom >= MAX_ZOOM;
+        els.btnZoomIn.title = zoom >= MAX_ZOOM ? "Maximum zoom level (" + MAX_ZOOM + ")" : "Zoom in";
+      }
+      if (els.btnZoomOut) {
+        els.btnZoomOut.disabled = zoom <= MIN_ZOOM;
+        els.btnZoomOut.title = zoom <= MIN_ZOOM ? "Minimum zoom level (" + MIN_ZOOM + ")" : "Zoom out";
+      }
     }
 
     function getScaleDenominator() {
@@ -2353,6 +2435,7 @@
       if (pts.length === 1) {
         centerLat = pts[0].lat;
         centerLon = pts[0].lon;
+        clampCenter();
         zoom = 18;
         render();
         return;
@@ -2371,6 +2454,7 @@
 
       centerLat = (minLat + maxLat) / 2;
       centerLon = (minLon + maxLon) / 2;
+      clampCenter();
 
       const vp = getViewportSize();
       const padX = Math.max(120, vp.w * 0.24);
@@ -2378,7 +2462,7 @@
       const availW = Math.max(160, vp.w - padX);
       const availH = Math.max(140, vp.h - padY);
 
-      const maxZ = Math.min(MAX_ZOOM, getBasemapMaxZoom());
+      const maxZ = MAX_ZOOM;
       let bestZ = MIN_ZOOM;
       for (let z = maxZ; z >= MIN_ZOOM; z--) {
         const dx = Math.abs(lonToWorldX(maxLon, z) - lonToWorldX(minLon, z));
@@ -2411,14 +2495,15 @@
       return [];
     }
 
-    function renderTiles(vp) {
+    function clearTileCache() {
+      activeTileNodes.clear();
       els.mapTilesLayer.innerHTML = "";
+    }
+
+    function renderTiles(vp) {
       if (basemap === "grid") {
+        clearTileCache();
         els.mapAttribution.textContent = "HK1980 Metric Coordinate Grid (Offline Mode)";
-        return;
-      }
-      if (zoom > getBasemapMaxZoom()) {
-        els.mapAttribution.textContent = "Beyond basemap zoom · Offline HK1980 Grid";
         return;
       }
 
@@ -2429,42 +2514,64 @@
       }
 
       const z = Math.round(zoom);
-      const maxTile = Math.pow(2, z);
+      const nativeZ = Math.min(z, getBasemapMaxZoom());
+      const overzoomScale = Math.pow(2, z - nativeZ);
+      const tileSize = 256 * overzoomScale;
+      const maxTile = Math.pow(2, nativeZ);
 
       const cx = lonToWorldX(centerLon, z);
       const cy = latToWorldY(centerLat, z);
       const leftWorld = cx - vp.w / 2;
       const topWorld = cy - vp.h / 2;
 
-      const minTx = Math.floor(leftWorld / 256);
-      const maxTx = Math.floor((leftWorld + vp.w) / 256);
-      const minTy = Math.floor(topWorld / 256);
-      const maxTy = Math.floor((topWorld + vp.h) / 256);
+      const minTx = Math.floor(leftWorld / tileSize);
+      const maxTx = Math.floor((leftWorld + vp.w) / tileSize);
+      const minTy = Math.floor(topWorld / tileSize);
+      const maxTy = Math.floor((topWorld + vp.h) / tileSize);
+
+      const neededKeys = new Set();
 
       for (let tx = minTx; tx <= maxTx; tx++) {
         for (let ty = minTy; ty <= maxTy; ty++) {
           if (ty < 0 || ty >= maxTile) continue;
           const wrappedTx = ((tx % maxTile) + maxTile) % maxTile;
-          const urls = getTileUrls(z, wrappedTx, ty);
-          const leftPx = Math.round(tx * 256 - leftWorld);
-          const topPx = Math.round(ty * 256 - topWorld);
+          const urls = getTileUrls(nativeZ, wrappedTx, ty);
+          const leftPx = Math.round(tx * tileSize - leftWorld);
+          const topPx = Math.round(ty * tileSize - topWorld);
 
-          urls.forEach(function (url) {
-            const img = document.createElement("img");
-            img.className = "map-tile";
-            // CORS-enabled so the visible map can later be composited/exported to PNG
-            img.crossOrigin = "anonymous";
-            img.src = url;
-            img.alt = "";
+          urls.forEach(function (url, layerIdx) {
+            const key = basemap + ":" + nativeZ + "/" + wrappedTx + "/" + ty + "#" + layerIdx + "@" + tx;
+            neededKeys.add(key);
+
+            let img = activeTileNodes.get(key);
+            if (!img) {
+              img = document.createElement("img");
+              img.className = "map-tile";
+              // CORS-enabled so the visible map can later be composited/exported to PNG
+              img.crossOrigin = "anonymous";
+              img.src = url;
+              img.alt = "";
+              img.onerror = function () {
+                this.style.display = "none";
+              };
+              els.mapTilesLayer.appendChild(img);
+              activeTileNodes.set(key, img);
+            }
             img.style.left = leftPx + "px";
             img.style.top = topPx + "px";
-            img.onerror = function () {
-              this.style.display = "none";
-            };
-            els.mapTilesLayer.appendChild(img);
+            img.style.width = tileSize + "px";
+            img.style.height = tileSize + "px";
+            img.style.zIndex = String(layerIdx);
           });
         }
       }
+
+      activeTileNodes.forEach(function (img, key) {
+        if (!neededKeys.has(key)) {
+          if (img.parentNode) img.parentNode.removeChild(img);
+          activeTileNodes.delete(key);
+        }
+      });
     }
 
     function computeScaleInfo() {
@@ -2861,14 +2968,22 @@
 
       let tilesDrawn = 0;
       if (includeTiles) {
-        els.mapTilesLayer.querySelectorAll("img.map-tile").forEach(function (img) {
+        const tiles = Array.prototype.slice.call(
+          els.mapTilesLayer.querySelectorAll("img.map-tile")
+        );
+        tiles.sort(function (a, b) {
+          return (parseInt(a.style.zIndex, 10) || 0) - (parseInt(b.style.zIndex, 10) || 0);
+        });
+        tiles.forEach(function (img) {
           if (!img.complete || img.naturalWidth === 0 || img.style.display === "none") {
             return;
           }
           const left = parseFloat(img.style.left) || 0;
           const top = parseFloat(img.style.top) || 0;
+          const tileW = parseFloat(img.style.width) || 256;
+          const tileH = parseFloat(img.style.height) || 256;
           try {
-            ctx.drawImage(img, left, top, 256, 256);
+            ctx.drawImage(img, left, top, tileW, tileH);
             tilesDrawn += 1;
           } catch (_) {}
         });
@@ -3220,6 +3335,7 @@
         });
       }
 
+      const lineLabelParts = [];
       joinFeatures.forEach(function (jf, idx) {
         const p1 = latLonToScreen(jf.fromWgs.lat, jf.fromWgs.lon);
         const p2 = latLonToScreen(jf.toWgs.lat, jf.toWgs.lon);
@@ -3288,7 +3404,7 @@
           const boxW = Math.max(138, labelText.length * 6.3 + 14);
           const boxH = 20;
 
-          svgParts.push(
+          lineLabelParts.push(
             '<g class="map-line-hit" data-join-idx="' +
               idx +
               '" transform="translate(' +
@@ -3315,7 +3431,10 @@
         }
       });
 
+      svgParts.push(lineLabelParts.join(""));
+
       const stationArr = Array.from(stationNodes.values());
+      const stationLabelParts = [];
       stationArr.forEach(function (st, sIdx) {
         const p = latLonToScreen(st.lat, st.lon);
 
@@ -3355,7 +3474,7 @@
           : titleTxt.length * 7.4 + 16;
         const boxH = showCoords ? 32 : 19;
 
-        svgParts.push(
+        stationLabelParts.push(
           '<g class="map-station-node" data-stn-idx="' +
             sIdx +
             '" transform="translate(' +
@@ -3383,6 +3502,8 @@
             "</g>"
         );
       });
+
+      svgParts.push(stationLabelParts.join(""));
 
       els.mapVectorSvg.innerHTML = svgParts.join("");
       els.mapVectorSvg.setAttribute("data-map-scale", "1:" + Math.round(getScaleDenominator()));
@@ -3429,6 +3550,7 @@
         pill.addEventListener("click", function () {
           centerLat = (jf.fromWgs.lat + jf.toWgs.lat) / 2;
           centerLon = (jf.fromWgs.lon + jf.toWgs.lon) / 2;
+          clampCenter();
           selectJoinFeature(jf);
         });
         els.mapJoinLegend.appendChild(pill);
@@ -3520,6 +3642,7 @@
           ) +
           "</div>"
         : "";
+      const summaryPdfUrl = matchedGeodetic ? getStationSummaryPdfUrl(matchedGeodetic.id) : "";
       const geoInfoHtml = matchedGeodetic
         ? '<div class="map-inspector-actions">' +
           '<a class="map-inspector-geoinfo-btn" href="' +
@@ -3527,6 +3650,13 @@
           '" target="_blank" rel="noopener noreferrer" title="Open geodetic station ' +
           escapeHtml(matchedGeodetic.id) +
           ' on GeoInfo Map (GSS)">Open Station Info in GeoInfo Map ↗</a>' +
+          (summaryPdfUrl
+            ? '<a class="map-inspector-geoinfo-btn map-inspector-summary-btn" href="' +
+              escapeHtml(summaryPdfUrl) +
+              '" target="_blank" rel="noopener noreferrer" title="Open station summary sheet PDF for ' +
+              escapeHtml(matchedGeodetic.id) +
+              '">Station Summary Sheet (PDF) ↗</a>'
+            : "") +
           "</div>"
         : "";
       els.mapInspector.innerHTML =
@@ -3565,17 +3695,18 @@
     }
 
     function render() {
-      closeStationPicker();
+      clampCenter();
       const vp = getViewportSize();
       renderTiles(vp);
       renderVectorsAndLegend(vp);
       updateScaleBar();
+      updateZoomButtons();
     }
 
     function setZoomAtScreenPoint(newZoom, sx, sy) {
-      const maxZ = MAX_ZOOM;
-      const clamped = Math.max(MIN_ZOOM, Math.min(maxZ, Math.round(newZoom)));
+      const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(newZoom)));
       if (clamped === zoom) return;
+      closeStationPicker();
       const anchor = screenToLatLon(sx, sy);
       zoom = clamped;
       const vp = getViewportSize();
@@ -3585,6 +3716,7 @@
       const newCy = targetWy - (sy - vp.h / 2);
       centerLon = worldXToLon(newCx, zoom);
       centerLat = worldYToLat(newCy, zoom);
+      clampCenter();
       render();
     }
 
@@ -3622,9 +3754,13 @@
         if (!isDragging) return;
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+          dragMoved = true;
+          closeStationPicker();
+        }
         centerLon = worldXToLon(startCx - dx, zoom);
         centerLat = worldYToLat(startCy - dy, zoom);
+        clampCenter();
         render();
       });
 
@@ -3635,10 +3771,14 @@
         }
       });
 
+      let lastWheelZoomAt = 0;
       els.mapViewport.addEventListener(
         "wheel",
         function (ev) {
           ev.preventDefault();
+          const now = Date.now();
+          if (now - lastWheelZoomAt < 140) return;
+          lastWheelZoomAt = now;
           const rect = els.mapViewport.getBoundingClientRect();
           const sx = ev.clientX - rect.left;
           const sy = ev.clientY - rect.top;
@@ -3652,6 +3792,7 @@
         "touchstart",
         function (ev) {
           if (ev.target.closest && ev.target.closest(".map-zoom-controls, .map-inspector, .map-station-picker")) return;
+          dragMoved = false;
           if (ev.touches.length === 1) {
             touchState = {
               mode: "pan",
@@ -3679,12 +3820,17 @@
           if (touchState.mode === "pan" && ev.touches.length === 1) {
             const dx = ev.touches[0].clientX - touchState.x;
             const dy = ev.touches[0].clientY - touchState.y;
-            if (Math.abs(dx) > 6 || Math.abs(dy) > 6) dragMoved = true;
+            if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+              dragMoved = true;
+              closeStationPicker();
+            }
             centerLon = worldXToLon(touchState.cx - dx, zoom);
             centerLat = worldYToLat(touchState.cy - dy, zoom);
+            clampCenter();
             render();
           } else if (touchState.mode === "pinch" && ev.touches.length === 2) {
             dragMoved = true;
+            closeStationPicker();
             const d = Math.hypot(
               ev.touches[0].clientX - ev.touches[1].clientX,
               ev.touches[0].clientY - ev.touches[1].clientY
@@ -3732,6 +3878,7 @@
       document.querySelectorAll("[data-basemap]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           basemap = btn.getAttribute("data-basemap");
+          closeStationPicker();
           document.querySelectorAll("[data-basemap]").forEach(function (b) {
             b.classList.toggle("active", b === btn);
           });
@@ -4000,35 +4147,8 @@
 
     els.btnCopyTxt.addEventListener("click", function () {
       const text = els.txtOutputPre.textContent || "";
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(
-          function () {
-            showToast("Copied official .txt output to clipboard");
-          },
-          function () {
-            fallbackCopy(text);
-          }
-        );
-      } else {
-        fallbackCopy(text);
-      }
+      copyTextToClipboard(text, "Copied official .txt output to clipboard");
     });
-
-    function fallbackCopy(text) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-        showToast("Copied official .txt output to clipboard");
-      } catch (_) {
-        showToast("Press Ctrl+C / Cmd+C in the .txt tab to copy");
-      }
-      document.body.removeChild(ta);
-    }
 
     els.btnDownloadTxt.addEventListener("click", function () {
       const fn = getSuggestedBaseFilename() + ".txt";
@@ -4115,6 +4235,37 @@
     }
   }
 
+  function fallbackCopyText(text, successMsg) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast(successMsg || "Copied to clipboard");
+    } catch (_) {
+      showToast("Press Ctrl+C / Cmd+C in the .txt tab to copy");
+    }
+    document.body.removeChild(ta);
+  }
+
+  function copyTextToClipboard(text, successMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () {
+          showToast(successMsg || "Copied to clipboard");
+        },
+        function () {
+          fallbackCopyText(text, successMsg);
+        }
+      );
+    } else {
+      fallbackCopyText(text, successMsg);
+    }
+  }
+
   // Shared bridge for check-origin.js
   window.HK_JOIN_APP = {
     getModel: function () {
@@ -4137,6 +4288,7 @@
     computeJoin: computeJoin,
     escapeHtml: escapeHtml,
     showToast: showToast,
+    copyText: copyTextToClipboard,
     downloadFile: downloadFile,
     getSuggestedBaseFilename: getSuggestedBaseFilename
   };
