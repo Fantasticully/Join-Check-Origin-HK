@@ -18,6 +18,14 @@
     "https://portal.csdi.gov.hk/server/services/common/landsd_rcd_1637226129981_91080/MapServer/WFSServer" +
     "?service=WFS&version=2.0.0&request=GetFeature&outputFormat=GEOJSON";
   const SMO_TRANSFORM_API = "https://www.geodetic.gov.hk/transform/v2/";
+  const GEOINFO_GSS_SEARCH_URL = "https://www.map.gov.hk/gm/map/search/gss";
+  const GEOINFO_GSS_STATION_BASE_URL = "https://www.map.gov.hk/gm/map/s/gss";
+
+  function getGeoInfoStationUrl(stationNo) {
+    const clean = String(stationNo || "").trim();
+    if (!clean) return GEOINFO_GSS_SEARCH_URL + "?lg=en";
+    return GEOINFO_GSS_STATION_BASE_URL + "/" + encodeURIComponent(clean) + "?lg=en";
+  }
 
   // Station Registry (initialized immediately from embedded offline backup, then live-refreshed via CSDI API on every page open)
   const stationMap = new Map();
@@ -1354,11 +1362,14 @@
 
       const leftSpan = document.createElement("div");
       if (matched) {
+        const geoInfoUrl = getGeoInfoStationUrl(matched.id);
         if (matched.type === "BM") {
           leftSpan.innerHTML =
             '<span class="stn-warn-badge">⚠ BM Vertical Control (' +
             escapeHtml(matched.name) +
-            ") — SMO N/E rounded to 1m</span>";
+            ') — SMO N/E rounded to 1m · <a class="geoinfo-link" href="' +
+            escapeHtml(geoInfoUrl) +
+            '" target="_blank" rel="noopener noreferrer">GeoInfo Map ↗</a></span>';
         } else {
           const details = [matched.type, matched.name, matched.monument, matched.accuracy]
             .filter(Boolean)
@@ -1366,9 +1377,9 @@
           leftSpan.innerHTML =
             '<span class="stn-info-badge">✓ ' +
             escapeHtml(details) +
-            ' · <a class="geoinfo-link" href="https://www.map.gov.hk/gm/s/gss/' +
-            encodeURIComponent(matched.id) +
-            '/?lg=en" target="_blank" rel="noopener">GeoInfo Map ↗</a></span>';
+            ' · <a class="geoinfo-link" href="' +
+            escapeHtml(geoInfoUrl) +
+            '" target="_blank" rel="noopener noreferrer">GeoInfo Map ↗</a></span>';
         }
       } else if (pt.mode === "geodetic" && code) {
         leftSpan.innerHTML =
@@ -2084,6 +2095,18 @@
       })
       .join("");
 
+    const geoInfoUrl = getGeoInfoStationUrl(stn.id);
+    const geoInfoAction =
+      '<div class="map-station-picker-divider"></div>' +
+      '<a class="map-station-picker-btn map-station-picker-geoinfo" href="' +
+      escapeHtml(geoInfoUrl) +
+      '" target="_blank" rel="noopener noreferrer" title="Open geodetic station ' +
+      escapeHtml(stn.id) +
+      ' on GeoInfo Map (GSS)">' +
+      '<span class="picker-role-symbol picker-role-geoinfo">GSS</span>' +
+      "<span>Open Station Info in GeoInfo Map ↗</span>" +
+      "</a>";
+
     els.mapStationPicker.innerHTML =
       '<div class="map-station-picker-head"><span>' +
       escapeHtml(stn.type + " " + stn.id + (stn.name ? " · " + stn.name : "")) +
@@ -2095,6 +2118,7 @@
       (stn.rlStr ? " · RL " + escapeHtml(stn.rlStr) + " mPD" : "") +
       '</div><div class="map-station-picker-list">' +
       options +
+      geoInfoAction +
       "</div>";
 
     els.mapStationPicker.classList.remove("hidden");
@@ -2120,6 +2144,17 @@
         }
       });
     });
+
+    const geoInfoLink = els.mapStationPicker.querySelector(".map-station-picker-geoinfo");
+    if (geoInfoLink) {
+      geoInfoLink.addEventListener("mousedown", function (ev) {
+        ev.stopPropagation();
+      });
+      geoInfoLink.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        setTimeout(closeStationPicker, 0);
+      });
+    }
 
     const closeBtn = els.mapStationPicker.querySelector("#btnCloseStationPicker");
     if (closeBtn) closeBtn.addEventListener("click", closeStationPicker);
@@ -3474,9 +3509,24 @@
 
     function selectStationFeature(st) {
       selectedFeature = { id: st.key };
-      const extra = st.info
+      const matchedGeodetic =
+        st.info || stationMap.get(String(st.station || "").trim().toUpperCase()) || null;
+      const extra = matchedGeodetic
         ? "<div><strong>SMO Info:</strong> " +
-          escapeHtml([st.info.type, st.info.name, st.info.monument, st.info.accuracy].filter(Boolean).join(" · ")) +
+          escapeHtml(
+            [matchedGeodetic.type, matchedGeodetic.name, matchedGeodetic.monument, matchedGeodetic.accuracy]
+              .filter(Boolean)
+              .join(" · ")
+          ) +
+          "</div>"
+        : "";
+      const geoInfoHtml = matchedGeodetic
+        ? '<div class="map-inspector-actions">' +
+          '<a class="map-inspector-geoinfo-btn" href="' +
+          escapeHtml(getGeoInfoStationUrl(matchedGeodetic.id)) +
+          '" target="_blank" rel="noopener noreferrer" title="Open geodetic station ' +
+          escapeHtml(matchedGeodetic.id) +
+          ' on GeoInfo Map (GSS)">Open Station Info in GeoInfo Map ↗</a>' +
           "</div>"
         : "";
       els.mapInspector.innerHTML =
@@ -3500,7 +3550,8 @@
         st.lon.toFixed(6) +
         "°E</div>" +
         extra +
-        "</div>";
+        "</div>" +
+        geoInfoHtml;
       els.mapInspector.classList.remove("hidden");
       const closeBtn = document.getElementById("btnCloseInspector");
       if (closeBtn) {

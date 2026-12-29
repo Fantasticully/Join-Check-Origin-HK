@@ -25,6 +25,7 @@ const DOCUMENTED_STATION_TOTAL = 6329;
 const MIN_EXPECTED_STATIONS = 1000;
 const APP_SCRIPT_BANNER = "HK1980 Join Computation — Application Logic (v3)";
 const CHECK_ORIGIN_SCRIPT_BANNER = "HK1980 Check of Origin — Field Verification Engine";
+const GEOINFO_GSS_MARKER = "https://www.map.gov.hk/gm/map/s/gss";
 
 const problems = [];
 const warnings = [];
@@ -154,6 +155,9 @@ function checkStandalone(standaloneHtml) {
   }
   if (!standaloneHtml.includes(CHECK_ORIGIN_SCRIPT_BANNER)) {
     warn("standalone.html does not contain the expected check-origin.js banner; it may be out of date");
+  }
+  if (!standaloneHtml.includes(GEOINFO_GSS_MARKER)) {
+    warn("standalone.html does not contain the GeoInfo Map GSS station lookup URL; it may be out of date");
   }
 }
 
@@ -320,7 +324,12 @@ function main() {
   if (stylesCss && stylesCss.indexOf(".map-viewport") === -1) {
     warn("styles.css does not contain the expected .map-viewport rule");
   }
-  if (appSource) assertParsesJavaScript(appSource, "app.js");
+  if (appSource) {
+    assertParsesJavaScript(appSource, "app.js");
+    if (!appSource.includes(GEOINFO_GSS_MARKER)) {
+      warn("app.js does not contain the expected GeoInfo Map GSS station lookup URL");
+    }
+  }
   if (checkOriginSource) assertParsesJavaScript(checkOriginSource, "check-origin.js");
   if (stationsSource) {
     assertParsesJavaScript(stationsSource, "stations.js");
